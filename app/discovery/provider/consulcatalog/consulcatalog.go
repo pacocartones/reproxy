@@ -152,11 +152,7 @@ func (cc *ConsulCatalog) List() ([]discovery.URLMapper, error) {
 		forwardHealthChecks := false
 		onlyFrom := []string{}
 
-		if v, ok := c.Labels["reproxy.enabled"]; ok {
-			if v != "true" && v != "yes" && v != "1" {
-				log.Printf("[DEBUG] service %s disabled by reproxy.enabled=%s", c.ServiceID, v)
-				continue
-			}
+		if v, ok := c.Labels["reproxy.enabled"]; ok && (v == "true" || v == "yes" || v == "1") {
 			enabled = true
 		}
 
