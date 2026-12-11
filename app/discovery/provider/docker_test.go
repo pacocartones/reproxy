@@ -276,6 +276,45 @@ func TestDocker_ListForwardHealthChecks(t *testing.T) {
 	assert.True(t, fhcByRoute["^/web/(.*)"], "multi route 1 should have forward-health-checks")
 }
 
+func TestDocker_ListRouteEnabledLabel(t *testing.T) {
+	dclient := &DockerClientMock{
+		ListContainersFunc: func() ([]containerInfo, error) {
+			return []containerInfo{
+				{
+					Name: "multi", State: "running", IP: "127.0.0.20", Ports: []int{8080},
+					Labels: map[string]string{
+						"reproxy.0.route":   "^/api/(.*)",
+						"reproxy.0.dest":    "/api/$1",
+						"reproxy.1.route":   "^/off-false/(.*)",
+						"reproxy.1.enabled": "false",
+						"reproxy.2.route":   "^/off-no/(.*)",
+						"reproxy.2.enabled": "No",
+						"reproxy.3.route":   "^/off-zero/(.*)",
+						"reproxy.3.enabled": "0",
+						"reproxy.4.route":   "^/on/(.*)",
+						"reproxy.4.enabled": "true",
+					},
+				},
+			}, nil
+		},
+	}
+
+	d := Docker{DockerClient: dclient}
+	res, err := d.List()
+	require.NoError(t, err)
+
+	routes := make([]string, 0, len(res))
+	for _, r := range res {
+		routes = append(routes, r.SrcMatch.String())
+	}
+	assert.Contains(t, routes, "^/api/(.*)", "route 0 without reproxy.0.enabled should stay on")
+	assert.Contains(t, routes, "^/on/(.*)", "reproxy.4.enabled=true should keep route 4 on")
+	assert.NotContains(t, routes, "^/off-false/(.*)", "reproxy.1.enabled=false should turn route 1 off")
+	assert.NotContains(t, routes, "^/off-no/(.*)", "reproxy.2.enabled=No should turn route 2 off")
+	assert.NotContains(t, routes, "^/off-zero/(.*)", "reproxy.3.enabled=0 should turn route 3 off")
+	assert.Len(t, routes, 2)
+}
+
 func TestDocker_ListTimeoutThrottle(t *testing.T) {
 	dclient := &DockerClientMock{
 		ListContainersFunc: func() ([]containerInfo, error) {
