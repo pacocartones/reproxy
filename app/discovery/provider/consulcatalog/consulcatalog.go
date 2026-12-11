@@ -243,8 +243,7 @@ func (cc *ConsulCatalog) List() ([]discovery.URLMapper, error) {
 
 		srcRegex, err := regexp.Compile(srcURL)
 		if err != nil {
-			log.Printf("[WARN] service %s disabled, invalid src regex %s: %v", c.ServiceID, srcURL, err)
-			continue
+			return nil, fmt.Errorf("invalid src regex %s: %w", srcURL, err)
 		}
 
 		// server label may have multiple, comma separated servers
