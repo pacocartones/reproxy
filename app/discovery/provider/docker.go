@@ -96,7 +96,7 @@ func (d *Docker) parseContainerInfo(c containerInfo) (res []discovery.URLMapper)
 			srcURL = fmt.Sprintf("^/%s/%s/(.*)", prefix, c.Name) // default src with api prefix is /api-prefix/container-name/(.*)
 		}
 
-		port, err := d.matchedPort(c, n)
+		port, err := d.routePort(c, n)
 		if err != nil {
 			log.Printf("[DEBUG] container %s (route: %d) disabled, %v", c.Name, n, err)
 			continue
@@ -212,6 +212,16 @@ func (d *Docker) parseContainerInfo(c containerInfo) (res []discovery.URLMapper)
 	}
 
 	return res
+}
+
+// routePort gets port for route n, or an error if reproxy.N.enabled turns the route off
+func (d *Docker) routePort(c containerInfo, n int) (port int, err error) {
+	if v, ok := d.labelN(c.Labels, n, "enabled"); ok {
+		if strings.EqualFold(v, "false") || strings.EqualFold(v, "no") || v == "0" {
+			return 0, fmt.Errorf("enabled label is %q", v)
+		}
+	}
+	return d.matchedPort(c, n)
 }
 
 // matchedPort gets port for route match, default the first exposed port
