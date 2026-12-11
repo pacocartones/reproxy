@@ -217,7 +217,7 @@ func (d *Docker) parseContainerInfo(c containerInfo) (res []discovery.URLMapper)
 // routePort gets port for route n, or an error if reproxy.N.enabled turns the route off
 func (d *Docker) routePort(c containerInfo, n int) (port int, err error) {
 	if v, ok := d.labelN(c.Labels, n, "enabled"); ok {
-		if strings.EqualFold(v, "false") || strings.EqualFold(v, "no") || v == "0" {
+		if strings.EqualFold(v, "false") {
 			return 0, fmt.Errorf("enabled label is %q", v)
 		}
 	}
