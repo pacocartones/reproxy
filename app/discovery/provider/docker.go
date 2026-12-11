@@ -164,7 +164,7 @@ func (d *Docker) parseContainerInfo(c containerInfo) (res []discovery.URLMapper)
 
 		if v, ok := d.labelN(c.Labels, n, "spa"); ok {
 			switch strings.ToLower(strings.TrimSpace(v)) {
-			case "false", "no", "n", "0":
+			case "false":
 				assetsSPA = false
 			default:
 				assetsSPA = true // a bare label or any other value turns spa on
