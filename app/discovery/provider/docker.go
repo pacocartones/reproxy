@@ -274,7 +274,7 @@ func (d *Docker) events(ctx context.Context, eventsCh chan<- discovery.ProviderI
 			return
 		}
 
-		refresh := d.listFailed.Swap(false)
+		refresh := d.listFailed.Load()
 		seen := make(map[string]bool)
 
 		for _, c := range containers {
