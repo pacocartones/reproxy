@@ -43,8 +43,12 @@ jobs:
           set -euo pipefail
           go get go.uber.org/goleak@v1.3.0
           modroot=$(dirname "$(go env GOMOD)")
+          (cd "$modroot" && if [ -d vendor ]; then go mod vendor; fi)
           : > "$RUNNER_TEMP/goleak-report.txt"
-          for dir in $(go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.Dir}}{{end}}' ./...); do
+          # Fail loudly if the package list cannot be read (a for-loop over $(...) would hide it).
+          dirs=$(go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.Dir}}{{end}}' ./...)
+          test -n "$dirs"
+          for dir in $dirs; do
             tm=$(grep -l '^func TestMain(' "$dir"/*_test.go 2>/dev/null | head -1 || true)
             if [ -n "$tm" ]; then
               pkg=$(sed -n 's/^package \([A-Za-z0-9_]*\).*/\1/p' "$tm" | head -1)
@@ -67,6 +71,7 @@ jobs:
           done
           (cd "$modroot" && if [ -d vendor ]; then go mod vendor; fi)
           cat "$RUNNER_TEMP/goleak-report.txt"
+          test -s "$RUNNER_TEMP/goleak-report.txt"
 
       - name: test (${{ matrix.mode }})
         working-directory: ${{ env.TEST_ROOT }}
