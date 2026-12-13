@@ -268,13 +268,13 @@ func (d *Docker) events(ctx context.Context, eventsCh chan<- discovery.ProviderI
 	saved := make(map[string]containerInfo)
 
 	update := func() {
+		refresh := d.listFailed.Swap(false)
 		containers, err := d.listContainers(false)
 		if err != nil {
 			log.Printf("[ERROR] failed to fetch running containers: %s", err)
 			return
 		}
 
-		refresh := d.listFailed.Swap(false)
 		seen := make(map[string]bool)
 
 		for _, c := range containers {
