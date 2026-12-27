@@ -105,7 +105,7 @@ func (d *File) needsRetry(delivered time.Time) bool {
 	if failed == nil {
 		return false
 	}
-	retry := !failed.Equal(delivered)
+	retry := failed != nil || delivered.IsZero()
 	if retry {
 		if _, err := os.ReadFile(d.FileName); err != nil {
 			return false // still unreadable, check again on the next tick
