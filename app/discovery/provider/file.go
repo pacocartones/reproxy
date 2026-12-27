@@ -1,11 +1,13 @@
 package provider
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
 	"regexp"
 	"sort"
+	"sync/atomic"
 	"time"
 
 	log "github.com/go-pkgz/lgr"
@@ -19,6 +21,11 @@ type File struct {
 	FileName      string
 	CheckInterval time.Duration
 	Delay         time.Duration
+
+	// set by a List that can't read the file, which drops file routes from the reload; Events then signals
+	// again once the file can be read, even with the same modification time. an invalid config doesn't set
+	// it, as retrying that would keep reloading all providers
+	readFailed atomic.Bool
 }
 
 // Events returns channel updating on file change only
@@ -55,6 +62,12 @@ func (d *File) Events(ctx context.Context) <-chan discovery.ProviderID {
 				fi, err := os.Stat(d.FileName)
 				if err != nil {
 					continue
+				}
+				if d.readFailed.Load() {
+					if _, err = os.ReadFile(d.FileName); err == nil {
+						d.readFailed.Store(false)
+						lastModif = time.Time{}
+					}
 				}
 				modif := fi.ModTime()
 				if modif.Equal(lastModif) {
@@ -104,13 +117,13 @@ func (d *File) List() (res []discovery.URLMapper, err error) {
 		Timeout             string `yaml:"timeout"`
 		Throttle            int    `yaml:"throttle"`
 	}
-	fh, err := os.Open(d.FileName)
+	data, err := os.ReadFile(d.FileName)
+	d.readFailed.Store(err != nil)
 	if err != nil {
-		return nil, fmt.Errorf("can't open %s: %w", d.FileName, err)
+		return nil, fmt.Errorf("can't read %s: %w", d.FileName, err)
 	}
-	defer fh.Close() //nolint gosec
 
-	if err = yaml.NewDecoder(fh).Decode(&fileConf); err != nil {
+	if err = yaml.NewDecoder(bytes.NewReader(data)).Decode(&fileConf); err != nil {
 		return nil, fmt.Errorf("can't parse %s: %w", d.FileName, err)
 	}
 	log.Printf("[DEBUG] file provider %+v", res)
@@ -164,8 +177,5 @@ func (d *File) List() (res []discovery.URLMapper, err error) {
 		return len(res[i].Server) > len(res[j].Server)
 	})
 
-	if err = fh.Close(); err != nil {
-		return res, fmt.Errorf("failed to close file: %w", err)
-	}
 	return res, nil
 }
