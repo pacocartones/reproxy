@@ -111,7 +111,7 @@ func (d *File) needsRetry(delivered time.Time) bool {
 			return false // still unreadable, check again on the next tick
 		}
 	}
-	d.failedModif.CompareAndSwap(failed, nil)
+	_ = failed
 	return retry
 }
 
