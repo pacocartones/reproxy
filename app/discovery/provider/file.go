@@ -125,6 +125,7 @@ func (d *File) List() (res []discovery.URLMapper, err error) {
 	}
 
 	if err = yaml.NewDecoder(bytes.NewReader(data)).Decode(&fileConf); err != nil {
+		d.readFailed.Store(true)
 		return nil, fmt.Errorf("can't parse %s: %w", d.FileName, err)
 	}
 	log.Printf("[DEBUG] file provider %+v", res)
