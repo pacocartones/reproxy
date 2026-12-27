@@ -1,11 +1,14 @@
 package provider
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"regexp"
 	"sort"
+	"sync/atomic"
 	"time"
 
 	log "github.com/go-pkgz/lgr"
@@ -19,6 +22,10 @@ type File struct {
 	FileName      string
 	CheckInterval time.Duration
 	Delay         time.Duration
+
+	// set by a failed List, which drops file routes from the reload, to the modification
+	// time of the config it read, or to zero if it could not read the file; cleared by a good List
+	failedModif atomic.Pointer[time.Time]
 }
 
 // Events returns channel updating on file change only
@@ -56,6 +63,9 @@ func (d *File) Events(ctx context.Context) <-chan discovery.ProviderID {
 				if err != nil {
 					continue
 				}
+				if d.needsRetry(lastModif) {
+					lastModif = time.Time{} // deliver the file again, even with the same time
+				}
 				modif := fi.ModTime()
 				if modif.Equal(lastModif) {
 					continue // already delivered this modification
@@ -88,8 +98,33 @@ func (d *File) Events(ctx context.Context) <-chan discovery.ProviderID {
 	return res
 }
 
+// needsRetry reports, once per failed List, that it did not see the delivered config and the file can be read now.
+// An invalid config that was delivered is not retried, as this would keep reloading all providers.
+func (d *File) needsRetry(delivered time.Time) bool {
+	failed := d.failedModif.Load()
+	if failed == nil {
+		return false
+	}
+	retry := !failed.Equal(delivered)
+	if retry {
+		if _, err := os.ReadFile(d.FileName); err != nil {
+			return false // still unreadable, check again on the next tick
+		}
+	}
+	d.failedModif.CompareAndSwap(failed, nil)
+	return retry
+}
+
 // List all src dst pairs
 func (d *File) List() (res []discovery.URLMapper, err error) {
+	var modif time.Time
+	defer func() {
+		if err != nil {
+			d.failedModif.Store(&modif)
+			return
+		}
+		d.failedModif.Store(nil)
+	}()
 
 	var fileConf map[string][]struct {
 		SourceRoute         string `yaml:"route"`
@@ -110,7 +145,15 @@ func (d *File) List() (res []discovery.URLMapper, err error) {
 	}
 	defer fh.Close() //nolint gosec
 
-	if err = yaml.NewDecoder(fh).Decode(&fileConf); err != nil {
+	data, err := io.ReadAll(fh)
+	if err != nil {
+		return nil, fmt.Errorf("can't read %s: %w", d.FileName, err)
+	}
+	if fi, e := fh.Stat(); e == nil {
+		modif = fi.ModTime()
+	}
+
+	if err = yaml.NewDecoder(bytes.NewReader(data)).Decode(&fileConf); err != nil {
 		return nil, fmt.Errorf("can't parse %s: %w", d.FileName, err)
 	}
 	log.Printf("[DEBUG] file provider %+v", res)
