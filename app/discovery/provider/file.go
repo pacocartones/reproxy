@@ -64,7 +64,7 @@ func (d *File) Events(ctx context.Context) <-chan discovery.ProviderID {
 					continue
 				}
 				if d.readFailed.Load() {
-					if _, err = os.ReadFile(d.FileName); err == nil {
+					{
 						d.readFailed.Store(false)
 						lastModif = time.Time{}
 					}
