@@ -118,8 +118,8 @@ func (d *File) List() (res []discovery.URLMapper, err error) {
 		Throttle            int    `yaml:"throttle"`
 	}
 	data, err := os.ReadFile(d.FileName)
-	d.readFailed.Store(err != nil)
 	if err != nil {
+		d.readFailed.Store(true)
 		return nil, fmt.Errorf("can't read %s: %w", d.FileName, err)
 	}
 
