@@ -1,0 +1,40 @@
+# Fork-only proof, never sent upstream. scripts/fork_proof.py --kit go fills the @...@ and pushes this file alone to a new
+# branch of our fork, beside proof_kit.py (its docstring says what each part checks).
+name: pc-proof
+on:
+  push:
+    branches: ["pc/caza-216-FR1-proof-v4"]
+permissions:
+  contents: read
+env:
+  KIT: go
+  BASE: "7b91f14a2c29890f92948b298a058dc78248d858"
+  RED: "336e79b7396af1732e49ef6a0ce47524f8bc6d37"
+  GREEN: "bcec86ab2a3b8b92d404e888b6866ed95699e0f1"
+  REVERT: "5698f73d853ffe7335199a5f0b50d12e0dab97dd"
+  MUTATION: ""
+  SETUP: "go mod download"
+  RUNNER: "go test -v -count=1"
+  TEST: "./app/discovery/provider -run TestFile_routesAfterListError"
+  REASON: "routes are back after the file is"
+  REPEAT: "10"
+  SUITE: "test -z \"$(gofmt -l app/discovery)\" && cd app && TZ=America/Chicago go test -v -timeout=180s -p 1 -covermode=atomic -coverprofile=/tmp/profile.cov ./... && go build -race ./..."
+  CASES: "cases.sh"
+jobs:
+  proof:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["alone", "suite-red", "suite-green", "cases"]
+    steps:
+      - uses: actions/checkout@v7
+        with: {path: kit, persist-credentials: false}
+      - uses: actions/checkout@v7
+        with: {path: src, ref: "bcec86ab2a3b8b92d404e888b6866ed95699e0f1", fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-go@v7
+        with: {go-version: "1.27", go-version-file: src/go.mod, cache-dependency-path: src/go.sum}
+      - run: /usr/bin/python3 -X utf8 "$GITHUB_WORKSPACE/kit/proof_kit.py" "${{ matrix.part }}"
+        working-directory: src
