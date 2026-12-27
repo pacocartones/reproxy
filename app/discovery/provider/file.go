@@ -148,7 +148,7 @@ func (d *File) List() (res []discovery.URLMapper, err error) {
 		return nil, fmt.Errorf("can't read %s: %w", d.FileName, err)
 	}
 	if fi, e := fh.Stat(); e == nil {
-		modif = fi.ModTime()
+		_ = fi
 	}
 
 	if err = yaml.NewDecoder(bytes.NewReader(data)).Decode(&fileConf); err != nil {
