@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -215,6 +216,137 @@ func TestFile_Events_FutureModTimeCoalesces(t *testing.T) {
 	// the old wall-clock-age debounce delivered future mtimes immediately; assert it is held for
 	// 150ms (< delay) with a receiver waiting, then delivered once
 	assertDebouncedSingleEvent(t, ch, 150*time.Millisecond, time.Second, 400*time.Millisecond)
+}
+
+// a reload that can't use the config file drops its routes, and the file can return with the modification time it had
+func TestFile_routesAfterListError(t *testing.T) {
+	invalidConfig := func(t *testing.T, name string, modif time.Time) {
+		require.NoError(t, os.WriteFile(name, []byte("invalid"), 0o600))
+		require.NoError(t, os.Chtimes(name, modif.Add(time.Minute), modif.Add(time.Minute)))
+	}
+
+	tbl := []struct {
+		name string
+		// 0 for the default
+		checkInterval time.Duration
+		// puts something in place of the config, modif is the time the config has
+		replace func(t *testing.T, name string, modif time.Time)
+		// the config is moved back at restoreAt, 0 for never, and its routes are back by backAt
+		restoreAt, backAt time.Duration
+		// the other provider asks for a reload again right after the config is moved back
+		otherReload bool
+		// after two minutes
+		routes, reloads int
+	}{
+		{
+			name:      "file is missing",
+			replace:   func(*testing.T, string, time.Time) {},
+			restoreAt: 31 * time.Second,
+			backAt:    38 * time.Second,
+			routes:    1,
+			reloads:   3, // start, other provider, retry
+		},
+		{
+			name:          "file is missing, several checks for each reload",
+			checkInterval: 400 * time.Millisecond,
+			replace:       func(*testing.T, string, time.Time) {},
+			restoreAt:     31 * time.Second,
+			backAt:        38 * time.Second,
+			routes:        1,
+			reloads:       3, // start, other provider, retry
+		},
+		{
+			name: "file is there but can't be read",
+			replace: func(t *testing.T, name string, modif time.Time) {
+				require.NoError(t, os.Mkdir(name, 0o700)) // stat works and read fails, also for root
+				require.NoError(t, os.Chtimes(name, modif, modif))
+			},
+			restoreAt: 31 * time.Second,
+			backAt:    38 * time.Second,
+			routes:    1,
+			reloads:   3, // start, other provider, retry
+		},
+		{
+			name:      "invalid config is replaced before it is delivered",
+			replace:   invalidConfig,
+			restoreAt: 11 * time.Second,
+			backAt:    17 * time.Second,
+			routes:    1,
+			reloads:   3, // start, other provider, retry
+		},
+		{
+			name:        "another reload brings the routes back before the next check",
+			replace:     func(*testing.T, string, time.Time) {},
+			restoreAt:   10200 * time.Millisecond,
+			backAt:      11500 * time.Millisecond,
+			otherReload: true,
+			routes:      1,
+			reloads:     3, // start, other provider twice
+		},
+		{
+			name:    "invalid config stays",
+			replace: invalidConfig,
+			routes:  0,
+			reloads: 3, // start, other provider, invalid config
+		},
+	}
+
+	for _, tt := range tbl {
+		t.Run(tt.name, func(t *testing.T) {
+			name := filepath.Join(t.TempDir(), "reproxy.yml")
+			conf := "default:\n  - {route: /svc, dest: http://127.0.0.1:8080}\n"
+			require.NoError(t, os.WriteFile(name, []byte(conf), 0o600))
+			fi, err := os.Stat(name)
+			require.NoError(t, err)
+
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				f := File{FileName: name, CheckInterval: 3 * time.Second, Delay: 500 * time.Millisecond}
+				if tt.checkInterval > 0 {
+					f.CheckInterval = tt.checkInterval
+				}
+				otherEvents := make(chan discovery.ProviderID)
+				other := &discovery.ProviderMock{
+					EventsFunc: func(context.Context) <-chan discovery.ProviderID { return otherEvents },
+					ListFunc:   func() ([]discovery.URLMapper, error) { return nil, nil },
+				}
+
+				ctx, cancel := context.WithCancel(context.Background())
+				svc := discovery.NewService([]discovery.Provider{&f, other}, time.Second)
+				done := make(chan error, 1)
+				go func() { done <- svc.Run(ctx) }()
+				defer func() {
+					cancel()
+					require.ErrorIs(t, <-done, context.Canceled)
+				}()
+				sleepUntil := func(at time.Duration) { time.Sleep(at - time.Since(start)) }
+
+				sleepUntil(8100 * time.Millisecond)
+				require.Len(t, svc.Mappers(), 1, "routes at start")
+
+				require.NoError(t, os.Rename(name, name+".moved"))
+				tt.replace(t, name, fi.ModTime())
+				otherEvents <- discovery.PIDocker
+				sleepUntil(10 * time.Second)
+				require.Empty(t, svc.Mappers(), "the reload could not use the file")
+
+				if tt.restoreAt > 0 {
+					sleepUntil(tt.restoreAt)
+					require.NoError(t, os.RemoveAll(name))
+					require.NoError(t, os.Rename(name+".moved", name))
+					if tt.otherReload {
+						otherEvents <- discovery.PIDocker
+					}
+					sleepUntil(tt.backAt)
+					assert.Len(t, svc.Mappers(), 1, "routes are back after the file is")
+				}
+
+				sleepUntil(2 * time.Minute)
+				assert.Len(t, svc.Mappers(), tt.routes, "routes after two minutes")
+				assert.Len(t, other.ListCalls(), tt.reloads, "no reload loop")
+			})
+		})
+	}
 }
 
 func TestFile_List(t *testing.T) {
