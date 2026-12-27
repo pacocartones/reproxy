@@ -123,7 +123,6 @@ func (d *File) List() (res []discovery.URLMapper, err error) {
 			d.failedModif.Store(&modif)
 			return
 		}
-		d.failedModif.Store(nil)
 	}()
 
 	var fileConf map[string][]struct {
