@@ -67,7 +67,6 @@ func (d *File) Events(ctx context.Context) <-chan discovery.ProviderID {
 					if _, err = os.ReadFile(d.FileName); err != nil {
 						continue // still can't be read, a reload would fail again
 					}
-					d.readFailed.Store(false)
 					lastModif = time.Time{}
 				}
 				modif := fi.ModTime()
